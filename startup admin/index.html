@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>creator_in | Admin Dashboard</title>
+    <meta name="description" content="Secure admin panel for managing student projects, requests, and orders.">
+    <link rel="stylesheet" href="style.css">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap"
+        rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+
+<body class="dark-mode">
+    <!-- Auth Overlay -->
+    <div id="login-overlay" class="overlay active">
+        <div class="login-container glass">
+            <div class="login-header">
+                <div class="logo">
+                    <img src="logo-square.png" alt="CREATORS.IN Logo" class="logo-img">
+                </div>
+                <h1>Admin Login</h1>
+                <p>Enter your credentials to access the dashboard</p>
+            </div>
+            <div id="login-form-container">
+                <div class="form-group">
+                    <label for="email">Email</label>
+                    <div class="input-wrapper">
+                        <input type="email" id="email" placeholder="admin@creatorin.com" value="admin@creatorin.com">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <div class="input-wrapper">
+                        <input type="password" id="password" placeholder="••••••••">
+                    </div>
+                </div>
+                <button id="login-submit-btn" class="btn-primary" onclick="handleLogin()">
+                    <span>Login</span>
+                    <i data-lucide="arrow-right"></i>
+                </button>
+            </div>
+            <div id="login-error" class="error-msg hidden">Invalid email or password</div>
+        </div>
+    </div>
+
+    <!-- Main App Container -->
+    <div id="app" class="hidden">
+        <!-- Sidebar -->
+        <aside id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <div class="logo">
+                    <img src="logo-square.png" alt="CREATORS.IN Logo" class="logo-img">
+                    <span>CREATOR.IN</span>
+                </div>
+                <button id="close-sidebar" class="mobile-only" onclick="toggleSidebar()">
+                    <i data-lucide="x"></i>
+                </button>
+            </div>
+            <nav class="sidebar-nav">
+                <a href="#dashboard" class="nav-item active" data-view="dashboard" onclick="switchView('dashboard')">
+                    <i data-lucide="layout-dashboard"></i>
+                    <span>Dashboard</span>
+                </a>
+                <a href="#projects" class="nav-item" data-view="projects" onclick="switchView('projects')">
+                    <i data-lucide="folder-kanban"></i>
+                    <span>Projects</span>
+                </a>
+                <a href="#requests" class="nav-item" data-view="requests" onclick="switchView('requests')">
+                    <i data-lucide="inbox"></i>
+                    <span>Student Requests</span>
+                </a>
+                <a href="#settings" class="nav-item" data-view="settings" onclick="switchView('settings')">
+                    <i data-lucide="settings"></i>
+                    <span>Contact Settings</span>
+                </a>
+                <a href="../" class="nav-item">
+                    <i data-lucide="external-link"></i>
+                    <span>Back to Website</span>
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <button id="theme-toggle" class="btn-icon" onclick="toggleTheme()">
+                    <i data-lucide="sun" class="sun-icon"></i>
+                    <i data-lucide="moon" class="moon-icon"></i>
+                </button>
+                <div class="user-info">
+                    <div class="user-avatar">JD</div>
+                    <div class="user-details">
+                        <span class="user-name">Admin</span>
+                        <span class="user-role">Super Admin</span>
+                    </div>
+                </div>
+                <button id="logout-btn" class="btn-icon text-error" onclick="logout()">
+                    <i data-lucide="log-out"></i>
+                </button>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="top-bar">
+                <div class="search-bar">
+                    <i data-lucide="search"></i>
+                    <input type="text" id="global-search" placeholder="Search projects, orders...">
+                </div>
+                <div class="top-bar-actions">
+                    <!-- Icons removed as requested -->
+                </div>
+            </header>
+
+            <div id="view-container" class="view-content">
+                <!-- Views will be injected here -->
+            </div>
+        </main>
+    </div>
+
+    <!-- Notification Container -->
+    <div id="notification-root"></div>
+
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+
+    <script>
+        // --- Admin Firebase Configuration (Original) ---
+        const adminConfig = {
+            apiKey: "AIzaSyDuDfp0dmqUHdcf786SwjFy0usKVZxMn1w",
+            authDomain: "creatorsin-admin.firebaseapp.com",
+            databaseURL: "https://creatorsin-admin-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "creatorsin-admin",
+            storageBucket: "creatorsin-admin.firebasestorage.app",
+            messagingSenderId: "915315850745",
+            appId: "1:915315850745:web:da61f80980933da65b1128",
+            measurementId: "G-6FDD4T75SD"
+        };
+
+        // --- Customer Firebase Configuration (To Connect Data) ---
+        const customerConfig = {
+            apiKey: "AIzaSyBiLhNxdow1VxTVGKNATMU8pDRXplomDyI",
+            authDomain: "creators-in.firebaseapp.com",
+            projectId: "creators-in",
+            storageBucket: "creators-in.firebasestorage.app",
+            messagingSenderId: "494958265479",
+            appId: "1:494958265479:web:faa15c0d49324545c52422",
+            measurementId: "G-WHDTPE0WZX"
+        };
+
+        // Initialize Admin App (Default)
+        const adminApp = firebase.initializeApp(adminConfig);
+        const database = firebase.database(adminApp);
+
+        // Initialize Customer App (Secondary)
+        const customerApp = firebase.initializeApp(customerConfig, "customerApp");
+        const db = firebase.firestore(customerApp);
+        const auth = firebase.auth(customerApp);
+    </script>
+
+    <script src="app.js" defer></script>
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+    </script>
+</body>
+
+</html>
