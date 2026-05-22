@@ -1,3 +1,11 @@
+// --- Early Session Restoration (Prevents flashing/redirecting to login page) ---
+if (localStorage.getItem('user')) {
+    const loginOverlay = document.getElementById('login-overlay');
+    if (loginOverlay) loginOverlay.classList.remove('active');
+    const app = document.getElementById('app');
+    if (app) app.classList.remove('hidden');
+}
+
 // --- Firebase References (Firestore) ---
 // Note: 'db' is initialized in index.html for the Customer Firebase project
 const colProjects = db.collection('projects');
@@ -23,7 +31,7 @@ colRequests.onSnapshot((snapshot) => {
 // --- Global State ---
 let state = {
     user: JSON.parse(localStorage.getItem('user')) || null,
-    currentView: 'dashboard',
+    currentView: localStorage.getItem('currentView') || 'dashboard',
     theme: localStorage.getItem('theme') || 'dark'
 };
 
@@ -104,6 +112,7 @@ window.showNotification = function (message, type = 'success') {
 
 window.switchView = function (view) {
     state.currentView = view;
+    localStorage.setItem('currentView', view);
     document.querySelectorAll('.nav-item').forEach(item => {
         item.classList.toggle('active', item.getAttribute('data-view') === view);
     });
@@ -123,6 +132,12 @@ function applyTheme() {
 
 function renderView(searchQuery = '') {
     if (!state.user) return;
+
+    // Dynamically update active class on sidebar navigation items
+    document.querySelectorAll('.nav-item').forEach(item => {
+        item.classList.toggle('active', item.getAttribute('data-view') === state.currentView);
+    });
+
     const container = document.getElementById('view-container');
     if (!container) return;
     container.innerHTML = '';
@@ -141,6 +156,18 @@ function renderDashboard(container, searchQuery) {
     const completedProjectsCount = projects.filter(p => p.status && p.status.toLowerCase() === 'completed').length;
     const activeProjectsCount = projects.filter(p => !p.status || p.status.toLowerCase() !== 'completed').length;
 
+    // Filter requests that are "New"
+    const newRequests = requests.filter(r => !r.status || r.status.toLowerCase() === 'new');
+    const filteredRequests = newRequests.filter(r => {
+        if (!searchQuery) return true;
+        const s = searchQuery.toLowerCase();
+        return (r.name && r.name.toLowerCase().includes(s)) ||
+            (r.email && r.email.toLowerCase().includes(s)) ||
+            (r.phone && r.phone.toLowerCase().includes(s)) ||
+            (r.branch && r.branch.toLowerCase().includes(s)) ||
+            (r.desc && r.desc.toLowerCase().includes(s));
+    });
+
     container.innerHTML = `
         <div class="dashboard-grid">
             <div class="stat-card glass" style="cursor: pointer;" onclick="switchView('projects')">
@@ -157,7 +184,7 @@ function renderDashboard(container, searchQuery) {
             </div>
             <div class="stat-card glass" style="cursor: pointer;" onclick="switchView('requests')">
                 <div class="stat-info">
-                    <h3>${requests.filter(r => !r.status || r.status.toLowerCase() === 'new').length}</h3>
+                    <h3>${newRequests.length}</h3>
                     <p>New Requests</p>
                 </div>
             </div>
@@ -168,15 +195,70 @@ function renderDashboard(container, searchQuery) {
                 </div>
             </div>
         </div>
+
+        <!-- Recent Requests Section -->
+        <div class="card glass" style="margin-top: 2rem;">
+            <div class="card-header">
+                <h2>Recent Requests</h2>
+            </div>
+            <div class="card-body" style="overflow-x: auto;">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Email</th>
+                            <th>Contact Number</th>
+                            <th>Project Name</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${filteredRequests.length === 0 ? `
+                            <tr>
+                                <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+                                    No new requests available
+                                </td>
+                            </tr>
+                        ` : filteredRequests.map(r => `
+                            <tr>
+                                <td class="font-bold">${r.name || 'Anonymous'}</td>
+                                <td>${r.email || 'N/A'}</td>
+                                <td>${r.phone || 'N/A'}</td>
+                                <td style="max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${r.desc || ''}">
+                                    ${r.desc || 'N/A'}
+                                </td>
+                                <td>
+                                    <div class="action-group">
+                                        <button class="btn-primary" style="padding: 0.3rem 0.6rem; font-size: 0.7rem; width: auto;" onclick="promoteToProject('${r.id}')">Add to Project</button>
+                                        <button class="btn-icon-sm text-error" onclick="deleteRequest('${r.id}')"><i data-lucide="trash-2"></i></button>
+                                    </div>
+                                </td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        </div>
     `;
 }
 
 function renderProjects(container, searchQuery) {
     const filteredProjects = projects.filter(p => {
+        // Dynamically find student details for searching
+        const request = requests.find(r => r.id === p.studentId);
+        const name = (request ? request.name : (p.studentName || '')).toLowerCase();
+        const email = (p.studentEmail || (request ? request.email : '')).toLowerCase();
+        const phone = (request ? request.phone : (p.studentPhone || '')).toLowerCase();
+        const title = (p.title || '').toLowerCase();
+        const category = (p.category || '').toLowerCase();
+
         if (!searchQuery) return true;
         const s = searchQuery.toLowerCase();
-        return (p.title && p.title.toLowerCase().includes(s)) ||
-            (p.category && p.category.toLowerCase().includes(s)) ||
+        return title.includes(s) ||
+            category.includes(s) ||
+            name.includes(s) ||
+            email.includes(s) ||
+            phone.includes(s) ||
             (p.id && p.id.toLowerCase().includes(s));
     });
 
@@ -189,24 +271,71 @@ function renderProjects(container, searchQuery) {
         <!-- Ongoing Projects -->
         <div class="card glass" style="margin-bottom: 2rem;">
             <div class="card-header"><h2>Ongoing Projects</h2></div>
-            <div class="card-body">
+            <div class="card-body" style="overflow-x: auto;">
                 <table class="data-table">
-                    <thead><tr><th>Title</th><th>Category</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead>
+                    <thead>
+                        <tr>
+                            <th>Image</th>
+                            <th>Name</th>
+                            <th>Email</th>
+                            <th>Contact</th>
+                            <th>Project Name</th>
+                            <th>Price</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
                     <tbody>
-                        ${ongoing.map(p => `
-                            <tr>
-                                <td class="font-bold">${p.title || 'Untitled Project'}</td>
-                                <td>${p.category || 'N/A'}</td>
-                                <td>₹${p.price || 0}</td>
-                                <td><span class="status-badge ${p.status ? p.status.toLowerCase().replace(' ', '-') : 'active'}">${p.status || 'Active'}</span></td>
-                                <td>
-                                    <div class="action-group">
-                                        <button class="btn-primary" style="padding: 0.3rem 0.6rem; font-size: 0.7rem; width: auto;" onclick="markAsCompleted('${p.id}')">Mark Complete</button>
-                                        <button class="btn-icon-sm text-error" onclick="deleteProject('${p.id}')"><i data-lucide="trash-2"></i></button>
-                                    </div>
-                                </td>
-                            </tr>
-                        `).join('')}
+                        ${ongoing.map(p => {
+                            const request = requests.find(r => r.id === p.studentId);
+                            const studentName = request ? request.name : (p.studentName || 'N/A');
+                            const studentEmail = p.studentEmail || (request ? request.email : 'N/A');
+                            const studentPhone = request ? request.phone : (p.studentPhone || 'N/A');
+                            return `
+                                <tr>
+                                    <td>
+                                        <div style="position: relative; width: 45px; height: 35px; border-radius: 4px; overflow: hidden; background: rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); cursor: pointer;" onclick="editProjectImage('${p.id}')" title="Click to upload local photo">
+                                            ${p.image ? `
+                                                <img src="${p.image}" style="width: 100%; height: 100%; object-fit: cover;">
+                                            ` : `
+                                                <i data-lucide="image" style="width: 16px; height: 16px; color: var(--text-muted);"></i>
+                                            `}
+                                            <div style="position: absolute; bottom: 0; right: 0; background: rgba(0,0,0,0.6); width: 14px; height: 14px; border-top-left-radius: 4px; display: flex; align-items: center; justify-content: center;">
+                                                <i data-lucide="pencil" style="width: 8px; height: 8px; color: #fff;"></i>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="font-bold">${studentName}</td>
+                                    <td>${studentEmail}</td>
+                                    <td>
+                                        <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                            <span>${studentPhone}</span>
+                                            ${studentPhone !== 'N/A' ? `
+                                                <a href="https://wa.me/${studentPhone.replace(/\D/g, '')}" target="_blank" style="color: #25D366; display: flex; align-items: center;" title="Chat on WhatsApp">
+                                                    <i data-lucide="message-circle" style="width: 14px; height: 14px;"></i>
+                                                </a>
+                                            ` : ''}
+                                        </div>
+                                    </td>
+                                    <td class="font-bold" style="max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${p.title || ''}">${p.title || 'Untitled Project'}</td>
+                                    <td>
+                                        <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                            <span>₹${p.price || 0}</span>
+                                            <button class="btn-icon-sm" style="border: none; background: transparent; cursor: pointer; color: var(--text-muted); width: 1.5rem; height: 1.5rem;" onclick="editProjectPrice('${p.id}', ${p.price || 0})">
+                                                <i data-lucide="pencil" style="width: 12px; height: 12px;"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                    <td><span class="status-badge ${p.status ? p.status.toLowerCase().replace(' ', '-') : 'active'}">${p.status || 'Active'}</span></td>
+                                    <td>
+                                        <div class="action-group">
+                                            <button class="btn-primary" style="padding: 0.3rem 0.6rem; font-size: 0.7rem; width: auto;" onclick="markAsCompleted('${p.id}')">Mark Complete</button>
+                                            <button class="btn-icon-sm text-error" onclick="deleteProject('${p.id}')"><i data-lucide="trash-2"></i></button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            `;
+                        }).join('')}
                     </tbody>
                 </table>
             </div>
@@ -215,23 +344,70 @@ function renderProjects(container, searchQuery) {
         <!-- Completed Projects -->
         <div class="card glass">
             <div class="card-header"><h2>Completed Projects</h2></div>
-            <div class="card-body">
+            <div class="card-body" style="overflow-x: auto;">
                 <table class="data-table">
-                    <thead><tr><th>Title</th><th>Category</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead>
+                    <thead>
+                        <tr>
+                            <th>Image</th>
+                            <th>Name</th>
+                            <th>Email</th>
+                            <th>Contact</th>
+                            <th>Project Name</th>
+                            <th>Price</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
                     <tbody>
-                        ${completed.map(p => `
-                            <tr>
-                                <td class="font-bold">${p.title || 'Untitled Project'}</td>
-                                <td>${p.category || 'N/A'}</td>
-                                <td>₹${p.price || 0}</td>
-                                <td><span class="status-badge completed">Completed</span></td>
-                                <td>
-                                    <div class="action-group">
-                                        <button class="btn-icon-sm text-error" onclick="deleteProject('${p.id}')"><i data-lucide="trash-2"></i></button>
-                                    </div>
-                                </td>
-                            </tr>
-                        `).join('')}
+                        ${completed.map(p => {
+                            const request = requests.find(r => r.id === p.studentId);
+                            const studentName = request ? request.name : (p.studentName || 'N/A');
+                            const studentEmail = p.studentEmail || (request ? request.email : 'N/A');
+                            const studentPhone = request ? request.phone : (p.studentPhone || 'N/A');
+                            return `
+                                <tr>
+                                    <td>
+                                        <div style="position: relative; width: 45px; height: 35px; border-radius: 4px; overflow: hidden; background: rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); cursor: pointer;" onclick="editProjectImage('${p.id}')" title="Click to upload local photo">
+                                            ${p.image ? `
+                                                <img src="${p.image}" style="width: 100%; height: 100%; object-fit: cover;">
+                                            ` : `
+                                                <i data-lucide="image" style="width: 16px; height: 16px; color: var(--text-muted);"></i>
+                                            `}
+                                            <div style="position: absolute; bottom: 0; right: 0; background: rgba(0,0,0,0.6); width: 14px; height: 14px; border-top-left-radius: 4px; display: flex; align-items: center; justify-content: center;">
+                                                <i data-lucide="pencil" style="width: 8px; height: 8px; color: #fff;"></i>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="font-bold">${studentName}</td>
+                                    <td>${studentEmail}</td>
+                                    <td>
+                                        <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                            <span>${studentPhone}</span>
+                                            ${studentPhone !== 'N/A' ? `
+                                                <a href="https://wa.me/${studentPhone.replace(/\D/g, '')}" target="_blank" style="color: #25D366; display: flex; align-items: center;" title="Chat on WhatsApp">
+                                                    <i data-lucide="message-circle" style="width: 14px; height: 14px;"></i>
+                                                </a>
+                                            ` : ''}
+                                        </div>
+                                    </td>
+                                    <td class="font-bold" style="max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${p.title || ''}">${p.title || 'Untitled Project'}</td>
+                                    <td>
+                                        <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                            <span>₹${p.price || 0}</span>
+                                            <button class="btn-icon-sm" style="border: none; background: transparent; cursor: pointer; color: var(--text-muted); width: 1.5rem; height: 1.5rem;" onclick="editProjectPrice('${p.id}', ${p.price || 0})">
+                                                <i data-lucide="pencil" style="width: 12px; height: 12px;"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                    <td><span class="status-badge completed">Completed</span></td>
+                                    <td>
+                                        <div class="action-group">
+                                            <button class="btn-icon-sm text-error" onclick="deleteProject('${p.id}')"><i data-lucide="trash-2"></i></button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            `;
+                        }).join('')}
                     </tbody>
                 </table>
             </div>
@@ -241,11 +417,16 @@ function renderProjects(container, searchQuery) {
 
 function renderRequests(container, searchQuery) {
     const filteredRequests = requests.filter(r => {
+        // Exclude already promoted requests
+        if (r.status && r.status.toLowerCase() === 'promoted') return false;
+        
         if (!searchQuery) return true;
         const s = searchQuery.toLowerCase();
         return (r.name && r.name.toLowerCase().includes(s)) ||
             (r.email && r.email.toLowerCase().includes(s)) ||
-            (r.projectType && r.projectType.toLowerCase().includes(s));
+            (r.phone && r.phone.toLowerCase().includes(s)) ||
+            (r.branch && r.branch.toLowerCase().includes(s)) ||
+            (r.desc && r.desc.toLowerCase().includes(s));
     });
 
     container.innerHTML = `
@@ -253,15 +434,17 @@ function renderRequests(container, searchQuery) {
         
         <div class="card glass">
             <div class="card-header"><h2>Recent Requests</h2></div>
-            <div class="card-body">
+            <div class="card-body" style="overflow-x: auto;">
                 <table class="data-table">
-                    <thead><tr><th>Name</th><th>Email</th><th>Type</th><th>Status</th><th>Actions</th></tr></thead>
+                    <thead><tr><th>Name</th><th>Email</th><th>Contact Number</th><th>Dept</th><th>Project Name</th><th>Status</th><th>Actions</th></tr></thead>
                     <tbody>
                         ${filteredRequests.map(r => `
                             <tr>
                                 <td class="font-bold">${r.name || 'Anonymous'}</td>
                                 <td>${r.email || 'N/A'}</td>
-                                <td>${r.projectType || 'N/A'}</td>
+                                <td>${r.phone || 'N/A'}</td>
+                                <td>${r.branch || 'N/A'}</td>
+                                <td style="max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${r.desc || ''}">${r.desc || 'N/A'}</td>
                                 <td><span class="status-badge ${r.status ? r.status.toLowerCase() : 'new'}">${r.status || 'New'}</span></td>
                                 <td>
                                     <div class="action-group">
@@ -284,13 +467,16 @@ window.promoteToProject = function (id) {
 
     if (confirm(`Promote request from ${request.name} to a project?`)) {
         colProjects.add({
-            title: request.projectType || 'New Project',
+            title: request.desc || request.projectType || 'New Project',
             category: 'Student Request',
-            price: 0,
+            price: parseInt(request.budget) || 0,
             status: 'Active',
             createdAt: firebase.firestore.FieldValue.serverTimestamp(),
             studentId: request.id,
-            studentEmail: request.email
+            studentEmail: request.email,
+            studentName: request.name,
+            studentPhone: request.phone,
+            image: 'logo.jpg'
         }).then(() => {
             colRequests.doc(id).update({ status: 'Promoted' });
             showNotification('Request promoted to project!', 'success');
@@ -323,6 +509,93 @@ window.deleteProject = function (id) {
             console.error("Delete Project Error:", err);
             showNotification(`Error: ${err.message || err}`, 'error');
         });
+};
+
+window.editProjectPrice = function (id, currentPrice) {
+    const newPrice = prompt("Enter new price (₹):", currentPrice);
+    if (newPrice === null) return;
+    const priceVal = parseInt(newPrice, 10);
+    if (isNaN(priceVal)) {
+        showNotification("Please enter a valid number", "error");
+        return;
+    }
+    colProjects.doc(id).update({ price: priceVal })
+        .then(() => showNotification("Price updated successfully!", "success"))
+        .catch(err => {
+            console.error("Error updating price:", err);
+            showNotification("Error updating price", "error");
+        });
+};
+
+window.editProjectImage = function (id) {
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'image/png, image/jpeg, image/jpg';
+    
+    fileInput.onchange = function (event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        // Check if file is an image
+        if (!file.type.match('image.*')) {
+            showNotification("Please select an image file (PNG/JPG)", "error");
+            return;
+        }
+
+        showNotification("Uploading and compressing image...", "success");
+
+        const reader = new FileReader();
+        reader.onload = function (e) {
+            const img = new Image();
+            img.onload = function () {
+                // Resize image to keep document size under Firestore's 1MB limit
+                const canvas = document.createElement('canvas');
+                const MAX_WIDTH = 500;
+                const MAX_HEIGHT = 500;
+                let width = img.width;
+                let height = img.height;
+
+                if (width > height) {
+                    if (width > MAX_WIDTH) {
+                        height *= MAX_WIDTH / width;
+                        width = MAX_WIDTH;
+                    }
+                } else {
+                    if (height > MAX_HEIGHT) {
+                        width *= MAX_HEIGHT / height;
+                        height = MAX_HEIGHT;
+                    }
+                }
+
+                canvas.width = width;
+                canvas.height = height;
+                
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, width, height);
+
+                // Convert to compressed jpeg data URL (quality 0.7)
+                const base64Data = canvas.toDataURL('image/jpeg', 0.7);
+
+                // Update Firestore project
+                colProjects.doc(id).update({ image: base64Data })
+                    .then(() => showNotification("Image uploaded and saved successfully!", "success"))
+                    .catch(err => {
+                        console.error("Upload Error:", err);
+                        showNotification("Error saving image to database", "error");
+                    });
+            };
+            img.onerror = function() {
+                showNotification("Error reading image file", "error");
+            };
+            img.src = e.target.result;
+        };
+        reader.onerror = function() {
+            showNotification("Error reading file", "error");
+        };
+        reader.readAsDataURL(file);
+    };
+
+    fileInput.click();
 };
 
 // Initial Run
