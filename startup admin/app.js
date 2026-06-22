@@ -11,10 +11,12 @@ if (localStorage.getItem('user')) {
 const colProjects = db.collection('projects');
 const colRequests = db.collection('requests');
 const colSettings = db.collection('settings');
+const colMessages = db.collection('contact_messages');
 
 // --- Global Data (Updated via Firestore) ---
 let projects = [];
 let requests = [];
+let messages = [];
 let orders = []; // Firestore might not have an orders collection yet, we'll map from projects
 
 // --- Listeners ---
@@ -27,6 +29,11 @@ colRequests.onSnapshot((snapshot) => {
     requests = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
     renderView();
 }, err => console.error("Requests Listener Error:", err));
+
+colMessages.onSnapshot((snapshot) => {
+    messages = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+    renderView();
+}, err => console.error("Messages Listener Error:", err));
 
 // --- Global State ---
 let state = {
@@ -77,6 +84,11 @@ window.handleLogin = function () {
 window.logout = function () {
     state.user = null;
     localStorage.removeItem('user');
+    try {
+        auth.signOut();
+    } catch (e) {
+        console.error("Firebase SignOut Error:", e);
+    }
     location.reload();
 };
 
@@ -146,6 +158,7 @@ function renderView(searchQuery = '') {
         case 'dashboard': renderDashboard(container, searchQuery); break;
         case 'projects': renderProjects(container, searchQuery); break;
         case 'requests': renderRequests(container, searchQuery); break;
+        case 'messages': renderMessages(container, searchQuery); break;
         default: renderDashboard(container, searchQuery);
     }
 
@@ -186,6 +199,12 @@ function renderDashboard(container, searchQuery) {
                 <div class="stat-info">
                     <h3>${newRequests.length}</h3>
                     <p>New Requests</p>
+                </div>
+            </div>
+            <div class="stat-card glass" style="cursor: pointer;" onclick="switchView('messages')">
+                <div class="stat-info">
+                    <h3>${messages.length}</h3>
+                    <p>Total Messages</p>
                 </div>
             </div>
             <div class="stat-card glass" style="cursor: pointer;" onclick="showNotification('Revenue breakdown coming soon!')">
@@ -231,6 +250,55 @@ function renderDashboard(container, searchQuery) {
                                     <div class="action-group">
                                         <button class="btn-primary" style="padding: 0.3rem 0.6rem; font-size: 0.7rem; width: auto;" onclick="promoteToProject('${r.id}')">Add to Project</button>
                                         <button class="btn-icon-sm text-error" onclick="deleteRequest('${r.id}')"><i data-lucide="trash-2"></i></button>
+                                    </div>
+                                </td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Recent Messages Section -->
+        <div class="card glass" style="margin-top: 2rem;">
+            <div class="card-header">
+                <h2>Recent Messages</h2>
+                <button class="btn-text" onclick="switchView('messages')">View All</button>
+            </div>
+            <div class="card-body" style="overflow-x: auto;">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Sender</th>
+                            <th>Message Preview</th>
+                            <th>Date</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${messages.length === 0 ? `
+                            <tr>
+                                <td colspan="4" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+                                    No customer messages available
+                                </td>
+                            </tr>
+                        ` : [...messages].sort((a, b) => {
+                            const dateA = a.createdAt ? new Date(a.createdAt) : new Date(0);
+                            const dateB = b.createdAt ? new Date(b.createdAt) : new Date(0);
+                            return dateB - dateA;
+                        }).slice(0, 5).map(m => `
+                            <tr>
+                                <td class="font-bold">${m.name || 'Anonymous'}</td>
+                                <td style="max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${m.message || ''}">
+                                    ${m.message || 'No content'}
+                                </td>
+                                <td>${m.createdAt || 'N/A'}</td>
+                                <td>
+                                    <div class="action-group">
+                                        <a href="mailto:${m.email || ''}?subject=Reply to your Creators.in message&body=Hi ${m.name || ''},%0D%0A%0D%0A" class="btn-icon-sm" title="Reply via Email" style="color: var(--primary); display: flex; align-items: center; justify-content: center;">
+                                            <i data-lucide="reply"></i>
+                                        </a>
+                                        <button class="btn-icon-sm text-error" onclick="deleteMessage('${m.id}')" title="Delete Message"><i data-lucide="trash-2"></i></button>
                                     </div>
                                 </td>
                             </tr>
@@ -618,11 +686,110 @@ window.onload = function () {
                 searchInput.dataset.listener = 'true';
             }
         } else {
-            // No Firebase user, force login overlay
-            state.user = null;
-            localStorage.removeItem('user');
-            document.getElementById('login-overlay').classList.add('active');
-            document.getElementById('app').classList.add('hidden');
+            // No Firebase user. Check if we have a locally stored admin session (e.g. from local fallback login)
+            if (localStorage.getItem('user')) {
+                // Keep the session active, do not force login overlay
+                document.getElementById('login-overlay').classList.remove('active');
+                document.getElementById('app').classList.remove('hidden');
+                renderView();
+
+                // Add Search Listener (once)
+                const searchInput = document.getElementById('global-search');
+                if (searchInput && !searchInput.dataset.listener) {
+                    searchInput.addEventListener('input', (e) => renderView(e.target.value));
+                    searchInput.dataset.listener = 'true';
+                }
+            } else {
+                // No local session either, force login overlay
+                state.user = null;
+                localStorage.removeItem('user');
+                document.getElementById('login-overlay').classList.add('active');
+                document.getElementById('app').classList.add('hidden');
+            }
         }
     });
+};
+
+function renderMessages(container, searchQuery) {
+    const filteredMessages = messages.filter(m => {
+        if (!searchQuery) return true;
+        const s = searchQuery.toLowerCase();
+        return (m.name && m.name.toLowerCase().includes(s)) ||
+            (m.email && m.email.toLowerCase().includes(s)) ||
+            (m.message && m.message.toLowerCase().includes(s));
+    });
+
+    const sortedMessages = [...filteredMessages].sort((a, b) => {
+        const dateA = a.createdAt ? new Date(a.createdAt) : new Date(0);
+        const dateB = b.createdAt ? new Date(b.createdAt) : new Date(0);
+        return dateB - dateA;
+    });
+
+    container.innerHTML = `
+        <div class="view-header">
+            <h1>Customer Messages</h1>
+        </div>
+        
+        <div class="card glass">
+            <div class="card-header">
+                <h2>All Messages (${sortedMessages.length})</h2>
+            </div>
+            <div class="card-body" style="overflow-x: auto;">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Sender Info</th>
+                            <th>Message</th>
+                            <th>Date</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${sortedMessages.length === 0 ? `
+                            <tr>
+                                <td colspan="4" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+                                    No customer messages found
+                                </td>
+                            </tr>
+                        ` : sortedMessages.map(m => `
+                            <tr>
+                                <td style="vertical-align: top; min-width: 200px;">
+                                    <div class="font-bold">${m.name || 'Anonymous'}</div>
+                                    <div style="font-size: 0.8rem; color: var(--text-muted); display: flex; align-items: center; gap: 0.25rem; margin-top: 0.25rem;">
+                                        <i data-lucide="mail" style="width: 12px; height: 12px;"></i>
+                                        <span>${m.email || 'N/A'}</span>
+                                    </div>
+                                </td>
+                                <td style="vertical-align: top; max-width: 450px; white-space: pre-wrap; line-height: 1.4;">${m.message || 'No content'}</td>
+                                <td style="vertical-align: top; white-space: nowrap; color: var(--text-muted); font-size: 0.85rem;">
+                                    ${m.createdAt || 'N/A'}
+                                </td>
+                                <td style="vertical-align: top; text-align: right; width: 100px;">
+                                    <div class="action-group" style="justify-content: flex-end;">
+                                        <a href="mailto:${m.email || ''}?subject=Reply to your Creators.in message&body=Hi ${m.name || ''},%0D%0A%0D%0A" class="btn-icon-sm" title="Reply via Email" style="color: var(--primary); display: flex; align-items: center; justify-content: center;">
+                                            <i data-lucide="reply"></i>
+                                        </a>
+                                        <button class="btn-icon-sm text-error" onclick="deleteMessage('${m.id}')" title="Delete Message">
+                                            <i data-lucide="trash-2"></i>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    `;
+}
+
+window.deleteMessage = function (id) {
+    if (confirm("Are you sure you want to delete this message?")) {
+        colMessages.doc(id).delete()
+            .then(() => showNotification('Message deleted successfully', 'error'))
+            .catch(err => {
+                console.error("Delete Message Error:", err);
+                showNotification(`Error: ${err.message || err}`, 'error');
+            });
+    }
 };
