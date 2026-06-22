@@ -17,6 +17,7 @@ const colMessages = db.collection('contact_messages');
 let projects = [];
 let requests = [];
 let messages = [];
+let settings = {};
 let orders = []; // Firestore might not have an orders collection yet, we'll map from projects
 
 // --- Listeners ---
@@ -34,6 +35,13 @@ colMessages.onSnapshot((snapshot) => {
     messages = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
     renderView();
 }, err => console.error("Messages Listener Error:", err));
+
+colSettings.doc('contact').onSnapshot((doc) => {
+    if (doc.exists) {
+        settings = doc.data();
+        renderView();
+    }
+}, err => console.error("Settings Listener Error:", err));
 
 // --- Global State ---
 let state = {
@@ -159,6 +167,7 @@ function renderView(searchQuery = '') {
         case 'projects': renderProjects(container, searchQuery); break;
         case 'requests': renderRequests(container, searchQuery); break;
         case 'messages': renderMessages(container, searchQuery); break;
+        case 'settings': renderSettings(container); break;
         default: renderDashboard(container, searchQuery);
     }
 
@@ -178,6 +187,7 @@ function renderDashboard(container, searchQuery) {
             (r.email && r.email.toLowerCase().includes(s)) ||
             (r.phone && r.phone.toLowerCase().includes(s)) ||
             (r.branch && r.branch.toLowerCase().includes(s)) ||
+            (r.year && String(r.year).includes(s)) ||
             (r.desc && r.desc.toLowerCase().includes(s));
     });
 
@@ -283,10 +293,10 @@ function renderDashboard(container, searchQuery) {
                                 </td>
                             </tr>
                         ` : [...messages].sort((a, b) => {
-                            const dateA = a.createdAt ? new Date(a.createdAt) : new Date(0);
-                            const dateB = b.createdAt ? new Date(b.createdAt) : new Date(0);
-                            return dateB - dateA;
-                        }).slice(0, 5).map(m => `
+        const dateA = a.createdAt ? new Date(a.createdAt) : new Date(0);
+        const dateB = b.createdAt ? new Date(b.createdAt) : new Date(0);
+        return dateB - dateA;
+    }).slice(0, 5).map(m => `
                             <tr>
                                 <td class="font-bold">${m.name || 'Anonymous'}</td>
                                 <td style="max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${m.message || ''}">
@@ -316,7 +326,7 @@ function renderProjects(container, searchQuery) {
         const request = requests.find(r => r.id === p.studentId);
         const name = (request ? request.name : (p.studentName || '')).toLowerCase();
         const email = (p.studentEmail || (request ? request.email : '')).toLowerCase();
-        const phone = (request ? request.phone : (p.studentPhone || '')).toLowerCase();
+        const phone = (p.studentPhone || (request ? request.phone : '')).toLowerCase();
         const title = (p.title || '').toLowerCase();
         const category = (p.category || '').toLowerCase();
 
@@ -355,11 +365,11 @@ function renderProjects(container, searchQuery) {
                     </thead>
                     <tbody>
                         ${ongoing.map(p => {
-                            const request = requests.find(r => r.id === p.studentId);
-                            const studentName = request ? request.name : (p.studentName || 'N/A');
-                            const studentEmail = p.studentEmail || (request ? request.email : 'N/A');
-                            const studentPhone = request ? request.phone : (p.studentPhone || 'N/A');
-                            return `
+        const request = requests.find(r => r.id === p.studentId);
+        const studentName = request ? request.name : (p.studentName || 'N/A');
+        const studentEmail = p.studentEmail || (request ? request.email : 'N/A');
+        const studentPhone = p.studentPhone || (request ? request.phone : 'N/A');
+        return `
                                 <tr>
                                     <td>
                                         <div style="position: relative; width: 45px; height: 35px; border-radius: 4px; overflow: hidden; background: rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); cursor: pointer;" onclick="editProjectImage('${p.id}')" title="Click to upload local photo">
@@ -403,7 +413,7 @@ function renderProjects(container, searchQuery) {
                                     </td>
                                 </tr>
                             `;
-                        }).join('')}
+    }).join('')}
                     </tbody>
                 </table>
             </div>
@@ -428,11 +438,11 @@ function renderProjects(container, searchQuery) {
                     </thead>
                     <tbody>
                         ${completed.map(p => {
-                            const request = requests.find(r => r.id === p.studentId);
-                            const studentName = request ? request.name : (p.studentName || 'N/A');
-                            const studentEmail = p.studentEmail || (request ? request.email : 'N/A');
-                            const studentPhone = request ? request.phone : (p.studentPhone || 'N/A');
-                            return `
+        const request = requests.find(r => r.id === p.studentId);
+        const studentName = request ? request.name : (p.studentName || 'N/A');
+        const studentEmail = p.studentEmail || (request ? request.email : 'N/A');
+        const studentPhone = p.studentPhone || (request ? request.phone : 'N/A');
+        return `
                                 <tr>
                                     <td>
                                         <div style="position: relative; width: 45px; height: 35px; border-radius: 4px; overflow: hidden; background: rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); cursor: pointer;" onclick="editProjectImage('${p.id}')" title="Click to upload local photo">
@@ -475,7 +485,7 @@ function renderProjects(container, searchQuery) {
                                     </td>
                                 </tr>
                             `;
-                        }).join('')}
+    }).join('')}
                     </tbody>
                 </table>
             </div>
@@ -487,13 +497,14 @@ function renderRequests(container, searchQuery) {
     const filteredRequests = requests.filter(r => {
         // Exclude already promoted requests
         if (r.status && r.status.toLowerCase() === 'promoted') return false;
-        
+
         if (!searchQuery) return true;
         const s = searchQuery.toLowerCase();
         return (r.name && r.name.toLowerCase().includes(s)) ||
             (r.email && r.email.toLowerCase().includes(s)) ||
             (r.phone && r.phone.toLowerCase().includes(s)) ||
             (r.branch && r.branch.toLowerCase().includes(s)) ||
+            (r.year && String(r.year).includes(s)) ||
             (r.desc && r.desc.toLowerCase().includes(s));
     });
 
@@ -504,14 +515,14 @@ function renderRequests(container, searchQuery) {
             <div class="card-header"><h2>Recent Requests</h2></div>
             <div class="card-body" style="overflow-x: auto;">
                 <table class="data-table">
-                    <thead><tr><th>Name</th><th>Email</th><th>Contact Number</th><th>Dept</th><th>Project Name</th><th>Status</th><th>Actions</th></tr></thead>
+                    <thead><tr><th>Name</th><th>Email</th><th>Contact Number</th><th>Dept / Year</th><th>Project Name</th><th>Status</th><th>Actions</th></tr></thead>
                     <tbody>
                         ${filteredRequests.map(r => `
                             <tr>
                                 <td class="font-bold">${r.name || 'Anonymous'}</td>
                                 <td>${r.email || 'N/A'}</td>
                                 <td>${r.phone || 'N/A'}</td>
-                                <td>${r.branch || 'N/A'}</td>
+                                <td>${r.branch || 'N/A'}${r.year ? ` (Yr ${r.year})` : ''}</td>
                                 <td style="max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${r.desc || ''}">${r.desc || 'N/A'}</td>
                                 <td><span class="status-badge ${r.status ? r.status.toLowerCase() : 'new'}">${r.status || 'New'}</span></td>
                                 <td>
@@ -599,7 +610,7 @@ window.editProjectImage = function (id) {
     const fileInput = document.createElement('input');
     fileInput.type = 'file';
     fileInput.accept = 'image/png, image/jpeg, image/jpg';
-    
+
     fileInput.onchange = function (event) {
         const file = event.target.files[0];
         if (!file) return;
@@ -637,7 +648,7 @@ window.editProjectImage = function (id) {
 
                 canvas.width = width;
                 canvas.height = height;
-                
+
                 const ctx = canvas.getContext('2d');
                 ctx.drawImage(img, 0, 0, width, height);
 
@@ -652,12 +663,12 @@ window.editProjectImage = function (id) {
                         showNotification("Error saving image to database", "error");
                     });
             };
-            img.onerror = function() {
+            img.onerror = function () {
                 showNotification("Error reading image file", "error");
             };
             img.src = e.target.result;
         };
-        reader.onerror = function() {
+        reader.onerror = function () {
             showNotification("Error reading file", "error");
         };
         reader.readAsDataURL(file);
@@ -792,4 +803,140 @@ window.deleteMessage = function (id) {
                 showNotification(`Error: ${err.message || err}`, 'error');
             });
     }
+};
+
+function renderSettings(container) {
+    container.innerHTML = `
+        <div class="view-header">
+            <h1>Site Settings</h1>
+        </div>
+        
+        <div class="card glass" style="max-width: 600px;">
+            <div class="card-header">
+                <h2>Contact Information</h2>
+            </div>
+            <div class="card-body">
+                <form id="settings-form" onsubmit="saveSettings(event)">
+                    <div class="form-group">
+                        <label for="set-phone">Phone Number</label>
+                        <div class="input-wrapper">
+                            <input type="text" id="set-phone" value="${settings.phone || ''}" required placeholder="+91 XXXXX XXXXX">
+                        </div>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="set-whatsapp">WhatsApp Number (with country code, no space or symbols)</label>
+                        <div class="input-wrapper">
+                            <input type="text" id="set-whatsapp" value="${settings.whatsapp || ''}" required placeholder="91XXXXXXXXXX">
+                        </div>
+                        <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">Example: 919876543210 (without + or spaces)</p>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="set-email">Support Email Address</label>
+                        <div class="input-wrapper">
+                            <input type="email" id="set-email" value="${settings.email || ''}" required placeholder="support@creatorin.com">
+                        </div>
+                    </div>
+                    
+                    <button type="submit" id="save-settings-btn" class="btn-primary" style="margin-top: 1rem; width: auto; padding: 0.75rem 2rem;">
+                        <i data-lucide="save" style="width: 16px; height: 16px;"></i>
+                        <span>Save Changes</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Instagram ID Settings -->
+        <div class="card glass" style="max-width: 600px; margin-top: 2rem;">
+            <div class="card-header" style="display: flex; align-items: center; gap: 0.75rem;">
+                <div style="width: 2.2rem; height: 2.2rem; border-radius: 50%; background: linear-gradient(135deg, #833ab4, #fd1d1d, #fcb045); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>
+                </div>
+                <h2>Instagram ID</h2>
+            </div>
+            <div class="card-body">
+                <form id="instagram-id-form" onsubmit="saveInstagramID(event)">
+                    <div class="form-group">
+                        <label for="set-ig-handle">Instagram Username</label>
+                        <div class="input-wrapper" style="position: relative;">
+                            <span style="position: absolute; left: 0.85rem; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-weight: 700; pointer-events: none;">@</span>
+                            <input type="text" id="set-ig-handle" value="${settings.instagram_handle || ''}" placeholder="creatorsin_official" style="padding-left: 2rem;">
+                        </div>
+                        <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.35rem;">Enter username only — without the @ symbol.</p>
+                    </div>
+                    <div class="form-group">
+                        <label for="set-ig-url">Instagram Profile URL</label>
+                        <div class="input-wrapper">
+                            <input type="url" id="set-ig-url" value="${settings.instagram_url || ''}" placeholder="https://www.instagram.com/creatorsin_official">
+                        </div>
+                        <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.35rem;">Leave blank to auto-fill from username above.</p>
+                    </div>
+                    ${settings.instagram_handle ? `
+                    <div style="padding: 0.75rem 1rem; border-radius: 0.5rem; background: rgba(131,58,180,0.07); border: 1px solid rgba(131,58,180,0.2); margin-bottom: 1.25rem; font-size: 0.85rem;">
+                        <strong>Current:</strong>
+                        <a href="${settings.instagram_url || '#'}" target="_blank" style="color: #833ab4; font-weight: 600; text-decoration: none; margin-left: 0.5rem;">@${settings.instagram_handle}</a>
+                    </div>` : ''}
+                    <button type="submit" id="save-ig-id-btn" class="btn-primary" style="width: auto; padding: 0.75rem 2rem; background: linear-gradient(135deg, #833ab4, #fd1d1d);">
+                        <i data-lucide="instagram" style="width: 16px; height: 16px;"></i>
+                        <span>Save Instagram ID</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    `;
+    if (window.lucide) lucide.createIcons();
+}
+
+window.saveInstagramID = function (e) {
+    e.preventDefault();
+    const btn = document.getElementById('save-ig-id-btn');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span>Saving...</span>'; }
+    const handle = document.getElementById('set-ig-handle').value.trim();
+    const url = document.getElementById('set-ig-url').value.trim();
+    const merged = Object.assign({}, settings, {
+        instagram_handle: handle,
+        instagram_url: url || (handle ? 'https://www.instagram.com/' + handle : '')
+    });
+    colSettings.doc('contact').set(merged)
+        .then(() => showNotification('Instagram ID saved successfully!', 'success'))
+        .catch(err => showNotification('Error: ' + err.message, 'error'))
+        .finally(() => {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i data-lucide="instagram" style="width:16px;height:16px;"></i><span>Save Instagram ID</span>';
+                if (window.lucide) lucide.createIcons();
+            }
+        });
+};
+
+window.saveSettings = function (e) {
+    e.preventDefault();
+    const btn = document.getElementById('save-settings-btn');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span>Saving...</span>';
+    }
+
+    const newSettings = {
+        phone: document.getElementById('set-phone').value.trim(),
+        whatsapp: document.getElementById('set-whatsapp').value.trim(),
+        email: document.getElementById('set-email').value.trim()
+    };
+
+    colSettings.doc('contact').set(newSettings)
+        .then(() => {
+            showNotification("Site contact details updated successfully!", "success");
+        })
+        .catch(err => {
+            console.error("Error saving settings:", err);
+            showNotification("Failed to save settings: " + err.message, "error");
+        })
+        .finally(() => {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i data-lucide="save" style="width: 16px; height: 16px;"></i><span>Save Changes</span>';
+                if (window.lucide) lucide.createIcons();
+            }
+        });
 };
